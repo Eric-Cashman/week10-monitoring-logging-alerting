@@ -5,7 +5,8 @@ const { randomUUID } = require('crypto');
 
 const logger = pino({
   level: 'info',
-  timestamp: pino.stdTimeFunctions.isoTime,
+  base: null,
+  timestamp: () => `,"timestamp":"${new Date().toISOString()}"`,
   formatters: { level: (label) => ({ level: label.toUpperCase() }) },
 });
 
@@ -38,6 +39,8 @@ const app = express();
 
 // ---- Correlation ID + logging + metrics middleware ----
 app.use((req, res, next) => {
+  if (req.path === '/metrics') return next();
+
   const correlationId = req.headers['x-request-id'] || randomUUID();
   req.correlationId = correlationId;
   res.setHeader('x-request-id', correlationId);
@@ -48,8 +51,6 @@ app.use((req, res, next) => {
   res.on('finish', () => {
     httpActiveRequests.dec();
     const durationSec = Number(process.hrtime.bigint() - start) / 1e9;
-
-    // Use the route pattern, never the raw URL, to keep label cardinality bounded
     const route = req.route ? req.baseUrl + req.route.path : 'unmatched';
     const labels = { method: req.method, route, status_code: String(res.statusCode) };
 
@@ -57,17 +58,18 @@ app.use((req, res, next) => {
     httpRequestDuration.observe(labels, durationSec);
 
     const level = res.statusCode >= 500 ? 'error' : res.statusCode >= 400 ? 'warn' : 'info';
-    logger[level](
-      {
-        correlationId,
-        method: req.method,
-        path: req.originalUrl,
-        route,
-        status_code: res.statusCode,
-        duration_ms: Math.round(durationSec * 1000),
-      },
-      'request completed'
-    );
+
+    const logFields = {
+      correlationId,
+      method: req.method,
+      path: req.originalUrl,
+      route,
+      status_code: res.statusCode,
+      duration_ms: Math.round(durationSec * 1000),
+    };
+    if (res.locals.err) logFields.err = res.locals.err;
+
+    logger[level](logFields, 'request completed');
   });
 
   next();
@@ -96,12 +98,8 @@ app.get('/metrics', async (req, res) => {
   res.end(await register.metrics());
 });
 
-// ---- Error handler (logs stack trace) ----
 app.use((err, req, res, next) => {
-  logger.error(
-    { correlationId: req.correlationId, err, method: req.method, path: req.originalUrl },
-    'unhandled error'
-  );
+  res.locals.err = err;
   res.status(500).json({ error: 'Internal Server Error', correlationId: req.correlationId });
 });
 

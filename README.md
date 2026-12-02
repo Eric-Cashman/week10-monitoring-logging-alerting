@@ -139,3 +139,5 @@ Provide the application code, logger middleware, Prometheus scrape config, alert
 - [X] **2. Metrics & scrape health:** `/metrics` shows HELP/TYPE lines, counters, and histogram buckets; Prometheus `/targets` shows `web-app` UP.
 - [X] **3. Alert lifecycle:** `error-load.ps1` run against `/api/error`; `HighErrorRate` moved INACTIVE -> PENDING -> FIRING (observed value about 0.53 against the 0.05 threshold).
 - [X] **4. Browser console & dashboard health:** DevTools Network shows 200 and 500 responses. (Grafana not used.)
+
+Video link: https://youtu.be/AmGC7L1ORf4
